@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>つるんと！ゆで卵むき</title>
+<meta name="claude:search" content="ゆで卵の殻を指でむくスマホ向けゲーム。タップでひびを入れ、指でなぞって殻をはがし、白身を傷つけずに早くむくことを目指します。">
+<style>
+:root{box-sizing:border-box;--bg:#2f6f8f;--ink:#fff8e6;--yolk:#ffc93c;color-scheme:light dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12303f}}
+:root[data-theme="dark"]{--bg:#12303f}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:"Hiragino Maru Gothic ProN",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden;user-select:none;-webkit-user-select:none}
+header{display:flex;justify-content:space-between;padding:14px 20px;font-size:1.05rem;font-weight:700;font-variant-numeric:tabular-nums}
+#msg{text-align:center;min-height:1.6em;padding:0 12px;font-weight:700}
+main{flex:1;min-height:0}
+canvas{width:100%;height:100%;display:block;touch-action:none}
+#end{position:fixed;left:16px;right:16px;bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--ink);color:#2a2a2a;border-radius:20px;padding:18px;text-align:center}
+#end[hidden]{display:none}
+#rank{font-size:1.5rem;font-weight:800}
+button{margin-top:12px;background:var(--yolk);color:#2a2a2a;border:0;border-radius:99px;padding:12px 32px;font:800 1rem inherit;font-family:inherit}
+</style>
+</head>
+<body>
+<header><span id="time">0.0秒</span><span id="left"></span><span id="hp"></span></header>
+<p id="msg"></p>
+<main><canvas id="c" aria-label="ゆで卵"></canvas></main>
+<div id="end" hidden><p id="rank"></p><p id="detail"></p><button id="again">もう1個むく</button></div>
+<script>
+const $=id=>document.getElementById(id),c=$('c'),g=c.getContext('2d');
+let W,H,A,B,cells,flying,scars,start,done,last,hurt,ac,stroke=0;
+const COLS=6,ROWS=8;
+function eggPath(){g.beginPath();for(let i=0;i<=60;i++){const t=i/60*Math.PI*2,y=-Math.cos(t),x=Math.sin(t)*(1+.1*y);i?g.lineTo(x*A,y*B):g.moveTo(x*A,y*B)}g.closePath()}
+const inEgg=(x,y)=>{const n=y/B;return Math.abs(n)<1&&Math.abs(x)<=A*Math.sqrt(1-n*n)*(1+.1*n)};
+function inPoly(p,x,y){let r=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const a=p[i],b=p[j];if((a[1]>y)!=(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])r=!r}return r}
+function reset(){
+ const v=[];for(let j=0;j<=ROWS;j++){v[j]=[];for(let i=0;i<=COLS;i++){const jx=i%COLS?Math.random()-.5:0,jy=j%ROWS?Math.random()-.5:0;v[j][i]=[((i+jx*.7)/COLS*2-1)*1.12,(j+jy*.7)/ROWS*2-1]}}
+ cells=[];for(let j=0;j<ROWS;j++)for(let i=0;i<COLS;i++){const p=[v[j][i],v[j][i+1],v[j+1][i+1],v[j+1][i]];const m=[p.reduce((s,q)=>s+q[0],0)/4,p.reduce((s,q)=>s+q[1],0)/4];
+  if([m,...p].some(q=>inEgg(q[0]*A,q[1]*B)))cells.push({p,m,s:0,film:Math.random()<.35,k:0})}
+ flying=[];scars=[];start=0;done=false;last=null;hurt=0;
+ $('end').hidden=true;$('time').textContent='0.0秒';say('卵をタップして、ひびを入れよう');hud()}
+function say(t){$('msg').textContent=t}
+function hud(){$('left').textContent='のこり '+cells.filter(q=>q.s<3).length;$('hp').textContent='傷 '+scars.length}
+function sound(f,d){try{ac=ac||new AudioContext();const n=ac.createBuffer(1,ac.sampleRate*d,ac.sampleRate),a=n.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=(Math.random()*2-1)*(1-i/a.length)**3;const s=ac.createBufferSource(),h=ac.createBiquadFilter();h.type='bandpass';h.frequency.value=f;s.buffer=n;s.connect(h).connect(ac.destination);s.start()}catch(e){}}
+function pos(e){const r=c.getBoundingClientRect();return{x:e.clientX-r.left-W/2,y:e.clientY-r.top-H/2,t:e.timeStamp}}
+const hit=p=>inEgg(p.x,p.y)&&cells.find(q=>q.s<3&&inPoly(q.p,p.x/A,p.y/B));
+function crack(p){let n=0;for(const q of cells)if(!q.s&&Math.hypot(q.m[0]*A-p.x,q.m[1]*B-p.y)<A*.55){q.s=1;n++}
+ const q=hit(p);if(q&&!q.s){q.s=1;n++}
+ if(n){sound(2500,.12);navigator.vibrate?.(15);say('指でゆっくりなぞって、むこう')}}
+function peel(p,dx,dy,speed){const q=hit(p);if(!q||!q.s||(q.s===2&&q.k===stroke))return;
+ const film=q.s===2;q.s=q.s===1&&q.film?2:3;q.k=stroke;flying.push({film,q,x:0,y:0,vx:dx*.3+(Math.random()-.5)*4,vy:dy*.3-3,r:0,vr:(Math.random()-.5)*.2});
+ sound(5000,.08);navigator.vibrate?.(8);
+ if(speed>1.1&&p.t-hurt>250){hurt=p.t;scars.push({x:p.x,y:p.y,a:Math.atan2(dy,dx)});say('あっ！急ぎすぎて白身がえぐれた');sound(300,.2);navigator.vibrate?.(80)}
+ else if(p.t-hurt>900)say(q.s===2?'薄皮が残った！指を離してもう一度':'いい調子、つるん！');
+ hud();if(cells.every(q=>q.s===3))finish()}
+function finish(){done=true;const t=(performance.now()-start)/1000,n=scars.length;
+ $('rank').textContent=n==0?'つるんつるん！':n<3?'なかなかの腕前':n<6?'ちょっとボコボコ':'白身が行方不明';
+ $('detail').textContent=`タイム ${t.toFixed(1)}秒、傷 ${n}か所`;say('むけた！');$('end').hidden=false}
+c.onpointerdown=e=>{if(done)return;stroke++;c.setPointerCapture(e.pointerId);const p=pos(e);if(!inEgg(p.x,p.y))return;start=start||performance.now();last=p;crack(p)};
+c.onpointermove=e=>{if(!last||done)return;const p=pos(e),dx=p.x-last.x,dy=p.y-last.y,d=Math.hypot(dx,dy);if(d<4)return;
+ const speed=d/Math.max(8,p.t-last.t),n=Math.ceil(d/10);
+ for(let i=1;i<=n&&!done;i++)peel({x:last.x+dx*i/n,y:last.y+dy*i/n,t:p.t},dx,dy,speed);last=p};
+c.onpointerup=c.onpointercancel=()=>last=null;
+function shape(p){g.beginPath();p.forEach((v,i)=>i?g.lineTo(v[0]*A,v[1]*B):g.moveTo(v[0]*A,v[1]*B));g.closePath()}
+function draw(){
+ const d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
+ if(w!==W||h!==H){W=w;H=h;c.width=w*d;c.height=h*d;A=Math.min(w*.38,h*.33);B=A*1.3;if(cells&&!start)reset()}
+ g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,W,H);g.translate(W/2,H/2);
+ g.fillStyle='#0003';g.beginPath();g.ellipse(0,B+8,A*.9,A*.14,0,0,7);g.fill();
+ eggPath();const f=g.createRadialGradient(-A*.35,-B*.4,A*.1,0,0,B*1.2);f.addColorStop(0,'#fff');f.addColorStop(1,'#e8e2d0');g.fillStyle=f;g.fill();
+ g.save();eggPath();g.clip();
+ g.fillStyle='#d5cbb0';for(const s of scars){g.beginPath();g.ellipse(s.x,s.y,20,10,s.a,0,7);g.fill()}
+ g.lineJoin='round';
+ for(const q of cells)if(q.s<2){shape(q.p);g.fillStyle='#d9a066';g.fill();g.strokeStyle=q.s?'#6b4526':'#d9a066';g.lineWidth=q.s?1.5:1;g.stroke()}
+ for(const q of cells)if(q.s===2){shape(q.p);g.fillStyle='#e9d9b8cc';g.fill();g.strokeStyle='#b89c6e';g.lineWidth=1.5;g.setLineDash([4,4]);g.stroke();g.setLineDash([])}
+ const sh=g.createRadialGradient(-A*.35,-B*.4,0,0,0,B*1.2);sh.addColorStop(0,'#fff5');sh.addColorStop(.5,'#fff0');sh.addColorStop(1,'#0003');g.fillStyle=sh;g.fillRect(-W,-H,W*2,H*2);g.restore();
+ flying=flying.filter(f=>f.y<H);
+ for(const f of flying){f.vy+=.6;f.x+=f.vx;f.y+=f.vy;f.r+=f.vr;const m=f.q.m;g.save();g.translate(m[0]*A+f.x,m[1]*B+f.y);g.rotate(f.r);g.scale(.85,.85);g.translate(-m[0]*A,-m[1]*B);shape(f.q.p);g.fillStyle=f.film?'#e9d9b8':'#c98f55';g.fill();g.restore()}
+ if(start&&!done)$('time').textContent=((performance.now()-start)/1000).toFixed(1)+'秒';
+ requestAnimationFrame(draw)}
+$('again').onclick=reset;
+W=c.clientWidth;H=0;reset();draw();
+</script>
+</body>
+</html>
